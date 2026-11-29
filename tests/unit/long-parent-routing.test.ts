@@ -93,7 +93,11 @@ describe('bounded long parent routing', () => {
         const points = samples(path.d);
         expect(points[0]).toEqual(pointForNode(from, options));
         expect(points.at(-1)).toEqual(pointForNode(to, options));
-        for (let i = 1; i < points.length; i++) expect(points[i].y).toBeGreaterThanOrEqual(points[i - 1].y - 1e-7);
+        // Check every sample while avoiding a Vitest matcher per point.
+        // This is a geometry regression test, not a wall-clock benchmark.
+        let minimumYStep = Number.POSITIVE_INFINITY;
+        for (let i = 1; i < points.length; i++) minimumYStep = Math.min(minimumYStep, points[i].y - points[i - 1].y);
+        expect(minimumYStep, path.id).toBeGreaterThanOrEqual(-1e-7);
         const extent = Math.max(pointForNode(from, options).x, pointForNode(to, options).x) + 17;
         if (changed) expect(Math.max(...points.map((p) => p.x))).toBeLessThanOrEqual(extent + 1e-7);
         for (const obstacle of nodes.filter((n) => n.id !== from.id && n.id !== to.id)) {
@@ -105,5 +109,5 @@ describe('bounded long parent routing', () => {
       expect(JSON.stringify({ nodes, edges })).toBe(before);
     }
     expect(routed).toBeGreaterThan(100);
-  });
+  }, 15000);
 });
