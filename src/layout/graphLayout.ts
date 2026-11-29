@@ -27,7 +27,16 @@ export interface GraphLayoutOptions {
 }
 
 export function createGraphLayout(facts: GraphFactModel, options: GraphLayoutOptions): GraphLayout {
-  const rows = computeRowLayout(facts.nodes, facts.edges, options.previousRows);
+  // An old provisional source row can predate its newly loaded Amend target
+  // without violating parent order. Do not preserve that disconnected context.
+  const commitIds = new Map(facts.nodes.filter(node => node.oid && (node.kind === 'commit' || node.kind === 'reflog-commit')).map(node => [node.oid!, node.id]));
+  const reanchorAmend = Boolean(options.previousRows && (facts.historyRelations ?? []).some(relation => {
+    if (relation.kind !== 'amend') return false;
+    const sourceId = commitIds.get(relation.sourceOid), targetId = commitIds.get(relation.targetOid);
+    return sourceId && targetId && options.previousRows!.has(sourceId) && !options.previousRows!.has(targetId);
+  }));
+  const rowNodes = reanchorAmend ? facts.nodes.map(node => ({ ...node, row: undefined })) : facts.nodes;
+  const rows = computeRowLayout(rowNodes, facts.edges, reanchorAmend ? undefined : options.previousRows);
   const lineage = branchLineage(options.protectionReflogs ?? []);
   const legacyLanes = computeLaneLayout({ ...facts, nodes: rows.nodes }, {
     previousLanes: options.previousLanes,

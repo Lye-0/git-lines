@@ -52,6 +52,14 @@
 - files: `src/layout/rowLayout.ts`, `src/layout/layoutState.ts`, `tests/unit/row-cache-order.test.ts` …
 - memory: `agent-knowledge/entries/2026-11-28-reflog-row-cache-order-f0c9a2.md`
 
+### Amend needs page context even when its evidence is already loaded
+- id: `rm-20261129-amend-page-context`
+- type: `failure`
+- maturity: `candidate`
+- tags: `amend`, `previous`, `pagination`, `display-context`
+- files: `src/model/amendDisplayContext.ts`, `src/model/graphBuilder.ts`, `src/layout/graphLayout.ts` …
+- memory: `agent-knowledge/entries/2026-11-29-amend-page-context-c1f84a.md`
+
 ## graph-routing
 
 ### Conditionally adopt bounded vertical corridors for long parent edges

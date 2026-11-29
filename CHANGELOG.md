@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.1
+
+- Defer Amend-only PREVIOUS history until the corresponding rewritten context is loaded, preventing premature rows and misplaced Amend annotations.
+- Recalculate legacy provisional row positions when the amended target enters the page, so incremental and fresh layouts agree in both modes.
+- Preserve repeated Amend chains, independent historical routes, other operation contexts, and current refs without changing Git parent relationships or expanding history reads.
+
 ## 1.3.0
 
 - Show branch refs and tags after sidebar commit messages, prioritizing badges as messages shorten.

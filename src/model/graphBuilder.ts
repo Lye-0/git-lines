@@ -1,3 +1,4 @@
+import { deferredAmendHistory } from './amendDisplayContext.js';
 import type { GitCommit, HistoryEvent, OperationState, RepositorySnapshot, WorkingTreeState, ReflogEntry } from '../git/gitTypes.js';
 import type { GraphEdge, GraphFactModel, GraphNode, GraphSyncState, HistoricalRouteKind, HistoryRelation } from './graphModel.js';
 import { buildRefMovementRelations, ghostRefBadgesByOid, isCompleteRefMovement, isRefMovementEvent } from './refMovement.js';
@@ -303,11 +304,13 @@ export function buildGraphFacts(snapshot: RepositorySnapshot, options: GraphBuil
   // naturally deduplicates it.
   const currentHeadRoots = currentSelection?.tree.headOid ? [currentSelection.tree.headOid] : [];
   const allReachableOids = reachableFromRefs(snapshot, allCommitMap, currentHeadRoots);
+  const deferredAmendOids = options.showReflog === false ? new Set<string>()
+    : deferredAmendHistory(snapshot.historyEvents, allCommitMap, allReachableOids, visibleOids);
   const commits = options.showReflog === false
     ? visibleCommits.filter((commit) => allReachableOids.has(commit.oid))
     // Reflog evidence can include live ancestors beyond this page. Keep them
     // for reachability analysis, but don't let them bypass normal pagination.
-    : [...visibleCommits, ...snapshot.commits.slice(visibleCount).filter((commit) => !visibleOids.has(commit.oid) && !allReachableOids.has(commit.oid))];
+    : [...visibleCommits, ...snapshot.commits.slice(visibleCount).filter((commit) => !visibleOids.has(commit.oid) && !allReachableOids.has(commit.oid) && !deferredAmendOids.has(commit.oid))];
   const commitMap = new Map(commits.map((commit) => [commit.oid, commit]));
   const linkedWorktreesByHead = new Map<string, WorkingTreeState[]>();
   for (const tree of snapshot.workingTrees) {
