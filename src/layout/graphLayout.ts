@@ -23,6 +23,7 @@ export interface GraphLayoutOptions {
   rowHeight?: number;
   laneWidth?: number;
   fixedDefault?: DefaultBranchTarget;
+  standardDefault?: DefaultBranchTarget;
   protectionReflogs?: ReflogEntry[];
 }
 
@@ -48,7 +49,8 @@ export function createGraphLayout(facts: GraphFactModel, options: GraphLayoutOpt
   });
   const protectedLanes = fastForwardLayout(legacyLanes, facts, options.protectionReflogs ?? []);
   const lanes = options.fixedDefault
-    ? defaultFixedLayout(protectedLanes, facts, options.fixedDefault, options.protectionReflogs ?? []) : protectedLanes;
+    ? defaultFixedLayout(protectedLanes, facts, options.fixedDefault, options.protectionReflogs ?? [])
+    : options.standardDefault ? defaultFixedLayout(protectedLanes, facts, options.standardDefault, options.protectionReflogs ?? [], false) : protectedLanes;
   const laidOutNodes = lanes.nodes.map((node) => ({ ...node, row: rows.rows.get(node.id) ?? node.row }));
   const rowHeight = options.rowHeight ?? 38;
   const laneWidth = options.laneWidth ?? 34;

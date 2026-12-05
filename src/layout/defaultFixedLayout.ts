@@ -9,7 +9,7 @@ type LaneResult = ReturnType<typeof computeLaneLayout>;
 
 /** A separate placement policy. Legacy output is immutable and never receives
  * these lanes as its previous-layout state. Source-branch commits stay off 0. */
-export function defaultFixedLayout(legacy: LaneResult, facts: GraphFactModel, target: DefaultBranchTarget, reflogs: ReflogEntry[]): LaneResult {
+export function defaultFixedLayout(legacy: LaneResult, facts: GraphFactModel, target: DefaultBranchTarget, reflogs: ReflogEntry[], fixed = true): LaneResult {
   const tracks = legacy.tracks.map((t) => ({ ...t }));
   const defaultTrack = tracks.find((t) => t.refNames.includes(target.refName));
   if (!defaultTrack) return legacy;
@@ -23,16 +23,61 @@ export function defaultFixedLayout(legacy: LaneResult, facts: GraphFactModel, ta
     const track: GraphTrack = { id: `protected:${ref}`, label: family, family, kind: 'local', lane: 1, color, refNames: [] };
     tracks.push(track); return track;
   };
+  // A proven backward move may leave commits on a later merged side path.
+  // Keep the current default first-parent spine on lane zero and give the
+  // abandoned interval a separate route without changing its origin or DAG.
+  const commitsByOid = new Map(facts.commits.map((commit) => [commit.oid, commit]));
+  const spine = new Set<string>();
+  let cursor: string | undefined = target.oid;
+  while (cursor && !spine.has(cursor)) {
+    spine.add(cursor);
+    cursor = commitsByOid.get(cursor)?.parentOids[0];
+  }
+  const displaced = new Map<string, string>();
+  for (const entry of reflogs) {
+    if (entry.refName !== target.refName || !entry.previousOid || !/^(?:branch: Reset to |reset: moving to )/i.test(entry.subject)) continue;
+    const interval: string[] = [];
+    let current: string | undefined = entry.previousOid;
+    const seen = new Set<string>();
+    while (current && current !== entry.newOid && !seen.has(current)) {
+      seen.add(current);
+      interval.push(current);
+      current = commitsByOid.get(current)?.parentOids[0];
+    }
+    if (current !== entry.newOid || !commitsByOid.has(entry.newOid)) continue;
+    for (const oid of interval) if (!spine.has(oid) && origins.get(oid) === target.refName) displaced.set(oid, entry.previousOid);
+  }
+  const displacedTrack = (tip: string): GraphTrack => {
+    const id = `displaced:${target.refName}:${tip}`;
+    const existing = tracks.find((track) => track.id === id);
+    if (existing) return existing;
+    const track: GraphTrack = { ...defaultTrack, id, refNames: [], lane: fixed ? 1 : Math.max(0, ...tracks.map((item) => item.lane)) + 1, segments: undefined };
+    tracks.push(track);
+    return track;
+  };
   const nodes = legacy.nodes.map((n) => {
     const origin = n.oid && (n.kind === 'commit' || n.kind === 'reflog-commit') ? origins.get(n.oid) : undefined;
+    const oldTip = n.oid && displaced.get(n.oid);
+    if (n.trackId === defaultTrack.id && oldTip) {
+      const track = displacedTrack(oldTip);
+      return { ...n, trackId: track.id, lane: track.lane };
+    }
     // Preserve all existing non-default route identities. Only separate
     // commits the legacy policy absorbed into the default route.
-    if (n.trackId === defaultTrack.id && origin && origin !== `refs/heads/${target.branch}` && origin !== target.refName) {
+    if (fixed && n.trackId === defaultTrack.id && origin && origin !== `refs/heads/${target.branch}` && origin !== target.refName) {
       const track = forOrigin(origin);
       return { ...n, trackId: track.id, lane: track.lane };
     }
     return { ...n };
   });
+  if (!fixed) {
+    if (nodes.every((n, i) => n.trackId === legacy.nodes[i].trackId)) return legacy;
+    for (const track of tracks.filter((item) => item.id.startsWith('displaced:'))) {
+      const route = nodes.filter((node) => node.trackId === track.id && node.row !== undefined);
+      if (route.length) track.segments = [{ startRow: Math.min(...route.map((node) => node.row!)), endRow: Math.max(...route.map((node) => node.row!)), lane: track.lane }];
+    }
+    return { nodes, tracks, lanes: new Map(tracks.map((track) => [track.id, track.lane])) };
+  }
   if (nodes.every((n, i) => n.trackId === legacy.nodes[i].trackId && (n.trackId === defaultTrack.id ? n.lane === 0 : (n.lane ?? 0) > 0))) return legacy;
 
   type Group = { key: string; trackId: string; preferred: number; nodes: GraphNode[]; start: number; end: number; lane?: number };

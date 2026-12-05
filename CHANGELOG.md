@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.3.2
+
+- Keep the current default branch route clear when an evidence-backed backward move leaves older commits on a merged side route, in both layout modes.
+- Prevent repeated history loading from accumulating empty rows beneath Working Tree when ref movement events are displayed.
+- Preserve commit ancestry and branch origins while routing the earlier branch history separately.
+
 ## 1.3.1
 
 - Defer Amend-only PREVIOUS history until the corresponding rewritten context is loaded, preventing premature rows and misplaced Amend annotations.

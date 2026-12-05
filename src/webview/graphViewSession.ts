@@ -156,7 +156,8 @@ export class GraphViewSession implements vscode.Disposable {
       }
       this.snapshot = next;
       if (!reuseSnapshot) { this.protectionLogs = undefined; this.routeEvidence = undefined; }
-      const fixedDefault = settingsValue.layoutMode === 'default-fixed' ? resolveDefaultBranch(next.refs, settingsValue.fixedBranch) : undefined;
+      const defaultTarget = resolveDefaultBranch(next.refs, settingsValue.fixedBranch);
+      const fixedDefault = settingsValue.layoutMode === 'default-fixed' ? defaultTarget : undefined;
       // Both modes preserve FF source routes, independently of Reflog visibility.
       this.protectionLogs ??= await this.client.readBranchProtection(next);
       this.routeEvidence ??= await this.client.readRouteContinuityEvidence(next, this.protectionLogs);
@@ -191,6 +192,7 @@ export class GraphViewSession implements vscode.Disposable {
         previousLanes: !fixedDefault && (isAppend || reuseSnapshot) ? layoutState.lanes : undefined,
         previousNodeLanes: !fixedDefault && (isAppend || reuseSnapshot) ? layoutState.nodeLanes : undefined,
         fixedDefault,
+        standardDefault: settingsValue.layoutMode === 'legacy' ? defaultTarget : undefined,
         protectionReflogs: this.protectionLogs,
         routeEvidenceCommits: this.routeEvidence,
         rowHeight: this.presentation === 'sidebar' ? 28 : this.density === 'compact' ? 30 : 38,

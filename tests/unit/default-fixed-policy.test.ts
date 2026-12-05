@@ -55,3 +55,33 @@ describe('separate fixed placement', () => {
     expect(createGraphLayout(facts, options)).toEqual(old);
   });
 });
+
+
+describe('fixed default after a backward branch move', () => {
+  it.each([[true, true], [true, false], [false, true], [false, false]])('keeps the current main spine clear (fixed=%s, reflog=%s)', (fixedMode, showReflog) => {
+    const commits = [commit('head', ['merge']), commit('merge', ['base', 'feature']), commit('feature', ['old2']), commit('old2', ['old1']), commit('old1', ['base']), commit('base', [])];
+    const refs = [ref('main', 'head'), ref('feature', 'feature')];
+    const facts: GraphFactModel = { commits, refs, primaryBranch: 'main', nodes: commits.map((c, i) => ({ id: c.oid, oid: c.oid, kind: 'commit', subject: c.subject, refIds: [], timestamp: 6 - i })), edges: commits.flatMap((c) => c.parentOids.map((p) => ({ id: `${c.oid}:${p}`, type: 'parent', fromNodeId: c.oid, toNodeId: p }))), events: [], workingTrees: [], operations: [], shallowBoundaryOids: [], refMovementRelations: showReflog ? [{ id: 'move', kind: 'branch-move', refName: 'refs/heads/main', fromOid: 'old2', toOid: 'base', timestamp: 1, evidence: 'reflog' }] : [] };
+    const reflogs = [entry(2, 'base', 'old1', 'commit: first', 'refs/heads/main'), entry(1, 'old1', 'old2', 'commit: second', 'refs/heads/main'), entry(0, 'old2', 'base', 'branch: Reset to base', 'refs/heads/main')];
+    const target = { refName: 'refs/heads/main', branch: 'main', oid: 'head', source: 'manual' as const };
+    const fixed = createGraphLayout(facts, { visibleCommitCount: commits.length, hasMore: false, protectionReflogs: reflogs, ...(fixedMode ? { fixedDefault: target } : { standardDefault: target }) });
+    const lane = (oid: string) => fixed.nodes.find((n) => n.oid === oid)!.lane!;
+    expect([lane('head'), lane('merge'), lane('base')]).toEqual([0, 0, 0]);
+    expect(lane('old1')).toBeGreaterThan(0);
+    expect(lane('old2')).toBe(lane('old1'));
+    expect(lane('feature')).toBeGreaterThan(0);
+    expect(fixed.edges).toEqual(facts.edges);
+    const path = fixed.edgePaths!.find((edge) => edge.id === 'merge:base')!.d;
+    const coords = path.match(/-?\d+(?:\.\d+)?/g)!.map(Number);
+    expect(Math.max(...coords.filter((_, index) => index % 2 === 0))).toBeLessThanOrEqual(30);
+  });
+  it.each(['no move', 'unrelated target', 'unknown origin'])('does not move commits without complete evidence: %s', (kind) => {
+    const commits = [commit('head', ['merge']), commit('merge', ['base', 'feature']), commit('feature', ['old']), commit('old', ['base']), commit('base', [])];
+    const facts: GraphFactModel = { commits, refs: [ref('main', 'head'), ref('feature', 'feature')], primaryBranch: 'main', nodes: commits.map((c, i) => ({ id: c.oid, oid: c.oid, kind: 'commit', refIds: [], timestamp: 5 - i })), edges: commits.flatMap((c) => c.parentOids.map((p) => ({ id: `${c.oid}:${p}`, type: 'parent', fromNodeId: c.oid, toNodeId: p }))), events: [], workingTrees: [], operations: [], shallowBoundaryOids: [] };
+    const logs = kind === 'no move' ? [] : [entry(0, 'old', kind === 'unrelated target' ? 'feature' : 'base', 'branch: Reset to base', 'refs/heads/main')];
+    if (kind !== 'unknown origin') logs.push(entry(1, 'base', 'old', 'commit: old', 'refs/heads/main'));
+    const layout = createGraphLayout(facts, { visibleCommitCount: 5, hasMore: false, protectionReflogs: logs, fixedDefault: { refName: 'refs/heads/main', branch: 'main', oid: 'head', source: 'manual' } });
+    expect(layout.tracks.some((track) => track.id.startsWith('displaced:'))).toBe(false);
+  });
+
+});

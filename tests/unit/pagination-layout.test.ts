@@ -94,3 +94,20 @@ describe('pagination boundary rows', () => {
     assertRowInvariants(result.nodes, edges);
   });
 });
+
+
+describe('ref-only events during page loads', () => {
+  it('does not accumulate empty rows and closes the gap when the event disappears', () => {
+    const state = new LayoutState();
+    for (const count of [2, 3, 4, 5, 6]) {
+      const facts = page(count, false);
+      facts.nodes.unshift({ id: 'work', kind: 'working-tree', refIds: [], timestamp: 100 });
+      facts.edges.push({ id: 'work:a', type: 'working-tree', fromNodeId: 'work', toNodeId: 'commit:a' });
+      if (count < 5) facts.nodes.push({ id: 'move', kind: 'history-event', refOnly: true, refIds: [], timestamp: 100 });
+      const layout = createGraphLayout(facts, { visibleCommitCount: count, hasMore: count < 6, previousRows: state.layout ? state.rows : undefined });
+      expect(layout.nodes.find((n) => n.id === 'commit:a')!.row).toBe(count < 5 ? 2 : 1);
+      expect(layout.nodes.find((n) => n.id === 'work')!.row).toBe(0);
+      state.set(layout);
+    }
+  });
+});
