@@ -24,6 +24,7 @@ import { parseWorktreePorcelain } from './parsers/worktreeParser.js';
 import type { ParsedWorktree } from './parsers/worktreeParser.js';
 import { resolveHistoryEvents } from '../model/historyEventResolver.js';
 import { sharedTipRouteAnchors } from '../model/sharedTipRouteContinuity.js';
+import { isUserFacingRef } from '../model/refDisplay.js';
 import { branchCommitOrigins } from '../model/branchProtection.js';
 
 export interface GitClientOptions {
@@ -111,6 +112,7 @@ export class GitClient {
     const visibleCommitCount = Math.min(commitLimit, commits.length);
     const hasMore = commits.length >= commitLimit;
     const known = new Map(commits.map((commit) => [commit.oid, commit]));
+    let confirmedHistoricalOids: string[] | undefined;
     if (includeReflog) {
       const reflogOids = [...new Set(reflogs.flatMap((entry) => [entry.newOid, entry.previousOid]).filter((oid): oid is string => Boolean(oid)))];
       const missing = reflogOids.filter((oid) => !known.has(oid));
@@ -120,6 +122,13 @@ export class GitClient {
         if (known.has(commit.oid) || added.has(commit.oid)) continue;
         added.add(commit.oid);
         commits.push(commit);
+      }
+      if (hasMore) {
+        const head = worktrees.find((tree) => tree.currentWorktree === true || tree.path === repository.root)?.headOid;
+        const roots = refs.filter(isUserFacingRef).flatMap((ref) => ref.oid ? [ref.oid] : []);
+        if (head) roots.push(head);
+        confirmedHistoricalOids = await this.timed('historical-reachability',
+          () => this.confirmHistoricalOids(repository.root, added, roots));
       }
     }
     let historyEvents = includeReflog ? await this.timed('history-events', async () => resolveHistoryEvents(reflogs, commits)) : [];
@@ -144,6 +153,7 @@ export class GitClient {
       operations,
       reflogs,
       historyEvents,
+      confirmedHistoricalOids,
       shallowBoundaryOids,
       hasMore,
       visibleCommitCount,
@@ -260,6 +270,23 @@ export class GitClient {
     } catch (error) {
       if (!isUnsupportedDiffMergeOption(error)) throw error;
       return this.runner.runChecked([...baseArgs, oid], { cwd: root, timeoutMs: this.timeoutMs });
+    }
+  }
+
+  private async confirmHistoricalOids(root: string, candidates: Set<string>, liveRoots: string[]): Promise<string[]> {
+    if (!candidates.size) return [];
+    // The in-memory DAG can have gaps. Ask Git to subtract the live history
+    // from the extra objects in one walk, capping output and time. An omitted
+    // object stays available as evidence but is not shown as historical.
+    const input = [...candidates, ...new Set(liveRoots.map((oid) => `^${oid}`))].join('\n') + '\n';
+    try {
+      const output = await this.runner.runChecked(['rev-list', '--max-count=2000', '--stdin'], {
+        cwd: root, timeoutMs: this.timeoutMs, input,
+      });
+      return output.split(/\r?\n/).filter((oid) => candidates.has(oid));
+    } catch (error) {
+      if (error instanceof GitCommandError) return [];
+      throw error;
     }
   }
 

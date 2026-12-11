@@ -6,7 +6,7 @@ import { createGraphLayout } from '../../src/layout/graphLayout.js';
 import { LayoutState } from '../../src/layout/layoutState.js';
 import { assertRowInvariants } from '../../src/layout/rowLayout.js';
 
-it('keeps a paginated linear DAG ordered as reflog-only ancestors become live in both modes',async()=>{
+it('keeps a paginated DAG ordered without displaying unread live ancestors as historical',async()=>{
   const f=createGitFixture();
   try {
     const oids:string[]=[];
@@ -15,8 +15,8 @@ it('keeps a paginated linear DAG ordered as reflog-only ancestors become live in
       f.run(['commit','--allow-empty','-m',`commit ${i}`],{GIT_AUTHOR_DATE:date,GIT_COMMITTER_DATE:date});
       oids.push(f.run(['rev-parse','HEAD']).trim());
     }
-    // Only this temporary repo expires records. Older reflog objects remain
-    // visible across an unread gap; no saved scenario is modified.
+    // Older objects are available as evidence across the unread gap in this
+    // temporary repository, but belong to the live history.
     f.run(['reflog','expire','--expire=2020-01-01T00:00:00Z','--all']);
     for(const showReflog of [true,false]){
       const client=new GitClient(),states=[new LayoutState(),new LayoutState()];
@@ -25,7 +25,10 @@ it('keeps a paginated linear DAG ordered as reflog-only ancestors become live in
         const evidence=await client.readBranchProtection(s);
         const facts=buildGraphFacts(s,{showReflog,branchEvidence:evidence});
         const before=structuredClone(facts);
-        if(count===3&&showReflog) expect(facts.nodes.find(n=>n.oid===oids[2])?.kind).toBe('reflog-commit');
+        if (count === 3 && showReflog) {
+          expect(s.commits.some(commit => commit.oid === oids[2])).toBe(true);
+          expect(facts.nodes.some(node => node.oid === oids[2])).toBe(false);
+        }
         for(const fixed of [false,true]){
           const state=states[Number(fixed)];
           const opts={visibleCommitCount:count,hasMore:s.hasMore,rowHeight:28,laneWidth:22,protectionReflogs:evidence,

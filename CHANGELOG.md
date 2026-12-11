@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.3.3
+
+- Fix live commits appearing in gray as PREVIOUS or UNREFERENCED while more history is loading.
+- Keep Amend annotations and their previous commits with the corresponding rewritten history.
+
 ## 1.3.2
 
 - Keep the current default branch route clear when an evidence-backed backward move leaves older commits on a merged side route, in both layout modes.

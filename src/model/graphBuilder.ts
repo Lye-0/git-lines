@@ -304,13 +304,17 @@ export function buildGraphFacts(snapshot: RepositorySnapshot, options: GraphBuil
   // naturally deduplicates it.
   const currentHeadRoots = currentSelection?.tree.headOid ? [currentSelection.tree.headOid] : [];
   const allReachableOids = reachableFromRefs(snapshot, allCommitMap, currentHeadRoots);
+  const confirmedHistorical = snapshot.confirmedHistoricalOids && new Set(snapshot.confirmedHistoricalOids);
+  const historicalCandidates = options.showReflog === false ? [] : snapshot.commits.slice(visibleCount)
+    .filter((commit) => !allReachableOids.has(commit.oid) && (!confirmedHistorical || confirmedHistorical.has(commit.oid)));
+  // Objects whose reachability is still unknown can inform Git operation
+  // detection, but cannot supply display context for an early Amend.
+  const amendContext = new Map([...visibleCommits, ...historicalCandidates].map((commit) => [commit.oid, commit]));
   const deferredAmendOids = options.showReflog === false ? new Set<string>()
-    : deferredAmendHistory(snapshot.historyEvents, allCommitMap, allReachableOids, visibleOids);
+    : deferredAmendHistory(snapshot.historyEvents, amendContext, allReachableOids, visibleOids);
   const commits = options.showReflog === false
     ? visibleCommits.filter((commit) => allReachableOids.has(commit.oid))
-    // Reflog evidence can include live ancestors beyond this page. Keep them
-    // for reachability analysis, but don't let them bypass normal pagination.
-    : [...visibleCommits, ...snapshot.commits.slice(visibleCount).filter((commit) => !visibleOids.has(commit.oid) && !allReachableOids.has(commit.oid) && !deferredAmendOids.has(commit.oid))];
+    : [...visibleCommits, ...historicalCandidates.filter((commit) => !visibleOids.has(commit.oid) && !deferredAmendOids.has(commit.oid))];
   const commitMap = new Map(commits.map((commit) => [commit.oid, commit]));
   const linkedWorktreesByHead = new Map<string, WorkingTreeState[]>();
   for (const tree of snapshot.workingTrees) {

@@ -163,6 +163,8 @@ export interface RepositorySnapshot {
   operations: OperationState[];
   reflogs: ReflogEntry[];
   historyEvents: HistoryEvent[];
+  /** Extra objects Git confirmed are outside current ref history on this page. */
+  confirmedHistoricalOids?: string[];
   shallowBoundaryOids: string[];
   hasMore: boolean;
   visibleCommitCount: number;

@@ -5,6 +5,7 @@ export interface GitRunOptions {
   cwd: string;
   timeoutMs?: number;
   signal?: AbortSignal;
+  input?: string;
 }
 
 export interface GitRunResult {
@@ -70,6 +71,11 @@ export class GitRunner {
 
       const abort = () => child.kill();
       options.signal?.addEventListener('abort', abort, { once: true });
+      if (options.input !== undefined) {
+        // Git can close the pipe early on failure; report its exit status.
+        child.stdin.on('error', () => {});
+        child.stdin.end(options.input);
+      }
       child.stdout.setEncoding('utf8');
       child.stderr.setEncoding('utf8');
       child.stdout.on('data', (chunk: string) => { stdout += chunk; });

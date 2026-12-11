@@ -108,6 +108,37 @@ describe('reflog pagination and batched object reads', () => {
     }
   }, 20000);
 
+  it('keeps shared Amend ancestors off historical lanes when an unread live link is missing', async () => {
+    const repo = createGitFixture();
+    try {
+      commitFixture(repo, 'Shared parent', '2025-01-01T00:00:00Z');
+      const base = repo.run(['rev-parse', 'HEAD']).trim();
+      repo.run(['commit', '--allow-empty', '-m', 'Before amend']);
+      const old = repo.run(['rev-parse', 'HEAD']).trim();
+      repo.run(['commit', '--amend', '--allow-empty', '-m', 'After amend']);
+      const current = repo.run(['rev-parse', 'HEAD']).trim();
+      repo.run(['commit', '--allow-empty', '-m', 'Unread link']);
+      const link = repo.run(['rev-parse', 'HEAD']).trim();
+      repo.run(['commit', '--allow-empty', '-m', 'Tip']);
+      const runner = new CountingRunner();
+      runner.missingOid = link;
+      const client = new GitClient({ runner });
+
+      const partial = await client.readSnapshot(repo.root, 1, true);
+      expect(partial.commits.some((commit) => commit.oid === current)).toBe(true);
+      expect(partial.commits.some((commit) => commit.oid === link)).toBe(false);
+      const first = buildGraphFacts(partial, { showReflog: true });
+      expect(first.nodes.filter((node) => [base, old, current].includes(node.oid!))).toEqual([]);
+
+      const loaded = buildGraphFacts(await client.readSnapshot(repo.root, 4, true), { showReflog: true });
+      for (const oid of [base, current]) {
+        expect(loaded.nodes.find((node) => node.oid === oid)).toMatchObject({ kind: 'commit', previousRoute: false });
+      }
+      expect(loaded.nodes.find((node) => node.oid === old)).toMatchObject({ kind: 'reflog-commit', previousRoute: true });
+      expect(loaded.historyRelations).toContainEqual(expect.objectContaining({ kind: 'amend', sourceOid: old, targetOid: current }));
+    } finally { repo.dispose(); }
+  }, 20000);
+
   it('isolates an expired object without losing other commits in the batch', async () => {
     const runner = new CountingRunner();
     runner.missingOid = oldTip;
